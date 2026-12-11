@@ -1,6 +1,25 @@
-version: '3.8'
-
 services:
+  app:
+    build: .
+    container_name: alpha-backend
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    volumes:
+      - .:/var/www
+      - vendor_data:/var/www/vendor
+    depends_on:
+      - mysql
+    environment:
+      DB_CONNECTION: mysql
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_DATABASE: alpha_system
+      DB_USERNAME: laravel
+      DB_PASSWORD: secret
+    networks:
+      - alpha_net
+
   mysql:
     image: mysql:8.0
     container_name: mysql-alpha
@@ -19,6 +38,7 @@ services:
 
 volumes:
   mysql_data:
+  vendor_data:
 
 networks:
   alpha_net:

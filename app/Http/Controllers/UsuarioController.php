@@ -2,12 +2,13 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Validator;
-use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Facades\Log;
+use App\Models\Bitacora;
 use App\Models\Usuario;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Validator;
 
 class UsuarioController extends Controller
 {
@@ -38,8 +39,6 @@ class UsuarioController extends Controller
         }
 
         $data = $request->all();
-
-        // El mutador en el modelo hashea automáticamente
         $data['contrasena'] = $data['contrasena'];
 
         if ($request->hasFile('fotoUsr')) {
@@ -48,6 +47,13 @@ class UsuarioController extends Controller
         }
 
         $usuario = Usuario::create($data);
+
+        Bitacora::registrar(
+            'CREAR',
+            'Usuario',
+            (string) $usuario->idUsr,
+            "Creó al usuario {$usuario->nombreUsr} {$usuario->apellidoP} ({$usuario->correoUsr})"
+        );
 
         return response()->json(['estatus' => 1, 'mensaje' => 'Usuario creado', 'data' => $usuario]);
     }
@@ -78,20 +84,19 @@ class UsuarioController extends Controller
             'idTipoUsr'   => 'required|exists:tipo_usuario,idTipoUsr',
             'idEstadoUsr' => 'required|exists:estado_usuario,idEstadoUsr',
         ]);
-    
+
         if ($validator->fails()) {
             return response()->json([
                 'estatus' => 0,
                 'mensaje' => $validator->errors(),
             ]);
         }
-    
+
         $usuario = Usuario::findOrFail($id);
         $datos = $request->except(['contrasena']);
 
-        // Asignar contraseña si viene
         if ($request->filled('contrasena')) {
-            $datos['contrasena'] = $request->contrasena; // mutador la hashea
+            $datos['contrasena'] = $request->contrasena;
         }
 
         if ($request->hasFile('fotoUsr')) {
@@ -107,10 +112,17 @@ class UsuarioController extends Controller
         }
 
         if (! $request->has('idCiudad')) {
-            $datos['idCiudad'] = 1; // por defecto
+            $datos['idCiudad'] = 1;
         }
 
         $usuario->update($datos);
+
+        Bitacora::registrar(
+            'EDITAR',
+            'Usuario',
+            (string) $usuario->idUsr,
+            "Editó al usuario {$usuario->nombreUsr} {$usuario->apellidoP} ({$usuario->correoUsr})"
+        );
 
         return response()->json([
             'estatus' => 1,
@@ -129,11 +141,22 @@ class UsuarioController extends Controller
         }
 
         $usuario = Usuario::find($request->id);
+        $nombreCompleto = trim("{$usuario->nombreUsr} {$usuario->apellidoP}");
+        $correo = $usuario->correoUsr;
+
         if ($usuario->fotoUsr && Storage::disk('public')->exists($usuario->fotoUsr)) {
             Storage::disk('public')->delete($usuario->fotoUsr);
         }
 
         Usuario::destroy($request->id);
+
+        Bitacora::registrar(
+            'ELIMINAR',
+            'Usuario',
+            (string) $request->id,
+            "Eliminó al usuario {$nombreCompleto} ({$correo})"
+        );
+
         return response()->json(['estatus' => 1, 'mensaje' => 'Usuario eliminado']);
     }
 
@@ -148,9 +171,9 @@ class UsuarioController extends Controller
     public function indexNames()
     {
         $users = Usuario::where('idEstadoUsr', 1)
-            ->select('idUsr','nombreUsr','apellidoP','fotoUsr')
+            ->select('idUsr', 'nombreUsr', 'apellidoP', 'fotoUsr')
             ->get();
-        return response()
-            ->json(['estatus' => 1, 'data' => $users]);
+
+        return response()->json(['estatus' => 1, 'data' => $users]);
     }
 }

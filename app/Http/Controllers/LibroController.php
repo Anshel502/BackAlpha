@@ -2,57 +2,63 @@
 
 namespace App\Http\Controllers;
 
-use App\Http\Controllers\Controller;
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Validator;
+use App\Models\Bitacora;
 use App\Models\Libro;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Validator;
 
 class LibroController extends Controller
 {
     public function index()
     {
         $books = Libro::query()
-            ->orderBy('titulo', 'asc') // ascendente
+            ->orderBy('titulo', 'asc')
             ->get();
 
         return response()->json(['estatus' => 1, 'data' => $books]);
     }
 
     public function store(Request $request)
-{
-    $validator = Validator::make($request->all(), [
-        'isbn' => 'required|string|unique:libro,isbn',
-        'titulo' => 'required|string',
-        'cantidad' => 'required|integer|min:1',
-        'anioPubli' => 'required|integer',
-        'edicion' => 'nullable|string',
-        'autor' => 'required|string',
-        'editorial' => 'required|string',
-        'idGenero' => 'required|exists:genero,idGenero',
-        'idEstadoLibro' => 'required|exists:estado_libro,idEstadoU',
-        'fotoUsr' => 'nullable|image|max:10240',
-    ]);
+    {
+        $validator = Validator::make($request->all(), [
+            'isbn'          => 'required|string|unique:libro,isbn',
+            'titulo'        => 'required|string',
+            'cantidad'      => 'required|integer|min:0',
+            'anioPubli'     => 'required|integer',
+            'edicion'       => 'nullable|string',
+            'autor'         => 'required|string',
+            'editorial'     => 'required|string',
+            'idGenero'      => 'required|exists:genero,idGenero',
+            'idEstadoLibro' => 'required|exists:estado_libro,idEstadoU',
+            'fotoUsr'       => 'nullable|image|max:10240',
+        ]);
 
-    if ($validator->fails()) {
-        return response()->json(['estatus' => 0, 'mensaje' => $validator->errors()]);
+        if ($validator->fails()) {
+            return response()->json(['estatus' => 0, 'mensaje' => $validator->errors()]);
+        }
+
+        $data = $request->only([
+            'isbn', 'titulo', 'cantidad', 'anioPubli', 'edicion', 'autor',
+            'editorial', 'idGenero', 'idEstadoLibro'
+        ]);
+
+        if ($request->hasFile('fotoUsr')) {
+            $ruta = $request->file('fotoUsr')->store('libros', 'public');
+            $data['fotoUsr'] = $ruta;
+        }
+
+        $libro = Libro::create($data);
+
+        Bitacora::registrar(
+            'CREAR',
+            'Libro',
+            $libro->isbn,
+            "Creó el libro \"{$libro->titulo}\" (ISBN: {$libro->isbn}, stock: {$libro->cantidad})"
+        );
+
+        return response()->json(['estatus' => 1, 'mensaje' => 'Libro creado', 'data' => $libro]);
     }
-
-    $data = $request->only([
-        'isbn', 'titulo', 'cantidad', 'anioPubli', 'edicion', 'autor',
-        'editorial', 'idGenero', 'idEstadoLibro'
-    ]);
-
-    if ($request->hasFile('fotoUsr')) {
-        $ruta = $request->file('fotoUsr')->store('libros', 'public');
-        $data['fotoUsr'] = $ruta;
-    }
-
-    $libro = \App\Models\Libro::create($data);
-
-    return response()->json(['estatus' => 1, 'mensaje' => 'Libro creado', 'data' => $libro]);
-}
-
-
 
     public function show($isbn)
     {
@@ -62,51 +68,55 @@ class LibroController extends Controller
             : response()->json(['estatus' => 0, 'mensaje' => 'Libro no encontrado']);
     }
 
-    public function update(Request $request)
-{
-    $validator = Validator::make($request->all(), [
-        'isbn' => 'required|exists:libro,isbn',
-        'titulo' => 'required|string',
-        'cantidad' => 'required|integer|min:1',
-        'anioPubli' => 'required|integer',
-        'edicion' => 'nullable|string',
-        'autor' => 'required|string',
-        'editorial' => 'required|string',
-        'idGenero' => 'required|exists:genero,idGenero',
-        'idEstadoLibro' => 'required|exists:estado_libro,idEstadoU',
-        'fotoUsr' => 'nullable|image|max:10240',
-    ]);
-
-    if ($validator->fails()) {
-        return response()->json(['estatus' => 0, 'mensaje' => $validator->errors()]);
-    }
-
-    $libro = \App\Models\Libro::findOrFail($request->isbn);
-    $datos = $request->except(['isbn']);
-
-    // Si se sube nueva imagen
-    if ($request->hasFile('fotoUsr')) {
-        // Borramos anterior
-        if ($libro->fotoUsr && \Storage::disk('public')->exists($libro->fotoUsr)) {
-            \Storage::disk('public')->delete($libro->fotoUsr);
+    public function update(Request $request, $isbn = null)
+    {
+        if ($isbn && !$request->filled('isbn')) {
+            $request->merge(['isbn' => $isbn]);
         }
-        // Guardamos la nueva
-        $datos['fotoUsr'] = $request->file('fotoUsr')->store('libros', 'public');
-    }
-    // Si envían campo vacío (quieren borrar la imagen)
-    elseif ($request->has('fotoUsr') && $request->input('fotoUsr') === '') {
-        if ($libro->fotoUsr && \Storage::disk('public')->exists($libro->fotoUsr)) {
-            \Storage::disk('public')->delete($libro->fotoUsr);
+
+        $validator = Validator::make($request->all(), [
+            'isbn'          => 'required|exists:libro,isbn',
+            'titulo'        => 'required|string',
+            'cantidad'      => 'required|integer|min:0',
+            'anioPubli'     => 'required|integer',
+            'edicion'       => 'nullable|string',
+            'autor'         => 'required|string',
+            'editorial'     => 'required|string',
+            'idGenero'      => 'required|exists:genero,idGenero',
+            'idEstadoLibro' => 'required|exists:estado_libro,idEstadoU',
+            'fotoUsr'       => 'nullable|image|max:10240',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json(['estatus' => 0, 'mensaje' => $validator->errors()]);
         }
-        $datos['fotoUsr'] = null;
+
+        $libro = Libro::findOrFail($request->isbn);
+        $datos = $request->except(['isbn']);
+
+        if ($request->hasFile('fotoUsr')) {
+            if ($libro->fotoUsr && Storage::disk('public')->exists($libro->fotoUsr)) {
+                Storage::disk('public')->delete($libro->fotoUsr);
+            }
+            $datos['fotoUsr'] = $request->file('fotoUsr')->store('libros', 'public');
+        } elseif ($request->has('fotoUsr') && $request->input('fotoUsr') === '') {
+            if ($libro->fotoUsr && Storage::disk('public')->exists($libro->fotoUsr)) {
+                Storage::disk('public')->delete($libro->fotoUsr);
+            }
+            $datos['fotoUsr'] = null;
+        }
+
+        $libro->update($datos);
+
+        Bitacora::registrar(
+            'EDITAR',
+            'Libro',
+            $libro->isbn,
+            "Editó el libro \"{$libro->titulo}\" (ISBN: {$libro->isbn}, stock: {$libro->cantidad})"
+        );
+
+        return response()->json(['estatus' => 1, 'mensaje' => 'Libro actualizado', 'data' => $libro]);
     }
-
-    $libro->update($datos);
-
-    return response()->json(['estatus' => 1, 'mensaje' => 'Libro actualizado', 'data' => $libro]);
-}
-
-
 
     public function destroy(Request $request)
     {
@@ -118,7 +128,18 @@ class LibroController extends Controller
             return response()->json(['estatus' => 0, 'mensaje' => $validator->errors()]);
         }
 
+        $libro = Libro::find($request->isbn);
+        $titulo = $libro?->titulo ?? $request->isbn;
+
         Libro::destroy($request->isbn);
+
+        Bitacora::registrar(
+            'ELIMINAR',
+            'Libro',
+            $request->isbn,
+            "Eliminó el libro \"{$titulo}\" (ISBN: {$request->isbn})"
+        );
+
         return response()->json(['estatus' => 1, 'mensaje' => 'Libro eliminado']);
     }
 
@@ -133,8 +154,15 @@ class LibroController extends Controller
         }
 
         $libro = Libro::find($request->isbn);
-        $libro->idEstadoLibro = 6; 
+        $libro->idEstadoLibro = 6;
         $libro->save();
+
+        Bitacora::registrar(
+            'ELIMINAR',
+            'Libro',
+            $libro->isbn,
+            "Eliminó virtualmente el libro \"{$libro->titulo}\" (ISBN: {$libro->isbn})"
+        );
 
         return response()->json(['estatus' => 1, 'mensaje' => 'Libro marcado como eliminado']);
     }
@@ -150,25 +178,30 @@ class LibroController extends Controller
         }
 
         $libro = Libro::find($request->isbn);
-        $libro->idEstadoLibro = 1; // Estado 'Disponible'
+        $libro->idEstadoLibro = 1;
         $libro->save();
+
+        Bitacora::registrar(
+            'RESTAURAR',
+            'Libro',
+            $libro->isbn,
+            "Restauró el libro \"{$libro->titulo}\" (ISBN: {$libro->isbn})"
+        );
 
         return response()->json(['estatus' => 1, 'mensaje' => 'Libro restaurado correctamente']);
     }
 
     public function indexTitles()
-{
-    $books = Libro::query()
-        ->where('cantidad', '>', 0)
-        ->whereHas('estadoLibro', function ($q) {
-            $q->where('estadoLibro', 'Disponible'); // nombre exacto del estado
-        })
-        ->select('isbn', 'titulo')
-        ->orderBy('titulo')
-        ->get();
+    {
+        $books = Libro::query()
+            ->where('cantidad', '>', 0)
+            ->whereHas('estadoLibro', function ($q) {
+                $q->where('estadoLibro', 'Disponible');
+            })
+            ->select('isbn', 'titulo')
+            ->orderBy('titulo')
+            ->get();
 
-    return response()->json(['estatus' => 1, 'data' => $books]);
-}
-
-
+        return response()->json(['estatus' => 1, 'data' => $books]);
+    }
 }

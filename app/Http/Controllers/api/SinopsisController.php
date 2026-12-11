@@ -21,9 +21,14 @@ class SinopsisController extends Controller
         $system = "Eres un redactor editorial. Escribe sinopsis breves (80–100 palabras), claras, sin spoilers, en español neutro.";
         $user   = "Genera una sinopsis atractiva para el libro titulado \"{$titulo}\" escrito por {$autor}. Devuelve solo la sinopsis en un único párrafo.";
 
-        $key = config('services.openai.key', env('OPENAI_API_KEY'));
+              $key = config('services.openai.key', env('OPENAI_API_KEY'));
 
-        // -------- función helper para llamar Responses API --------
+        if (empty($key)) {
+            return response()->json([
+                'sinopsis' => 'Sinopsis no disponible (clave de IA no configurada).'
+            ]);
+        }
+
         $call = function(array $payload) use ($key) {
             return Http::timeout(20)
                 ->withToken($key)

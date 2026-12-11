@@ -92,4 +92,44 @@ class Usuario extends Authenticatable
             ? Hash::make($value)
             : $value;
     }
+        public function reservas()
+    {
+        return $this->hasMany(Reserva::class, 'idUsuario', 'idUsr');
+    }
+
+    public function notificaciones()
+    {
+        return $this->hasMany(Notificacion::class, 'idUsuario', 'idUsr');
+    }
+
+    public function resenas()
+    {
+        return $this->hasMany(Resena::class, 'idUsuario', 'idUsr');
+    }
+
+    // Mapeo de roles: 1 = bibliotecario, 2 = usuario, 3 = lector
+    public function getRolNombreAttribute(): string
+    {
+        return match ((int) $this->idTipoUsr) {
+            1 => 'bibliotecario',
+            2 => 'usuario',
+            default => 'lector',
+        };
+    }
+
+    public function esBibliotecario(): bool
+    {
+        return (int) $this->idTipoUsr === 1;
+    }
+
+    public function esUsuario(): bool
+    {
+        return (int) $this->idTipoUsr === 2;
+    }
+
+    public function esLector(): bool
+    {
+        return (int) $this->idTipoUsr === 3;
+    }
+
 }

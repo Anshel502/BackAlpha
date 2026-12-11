@@ -1,6 +1,8 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use App\Http\Controllers\{
     AuthController,
     PaisController,
@@ -13,144 +15,139 @@ use App\Http\Controllers\{
     EstadoLibroController,
     GeneroController,
     LibroController,
-    PrestamoController
+    PrestamoController,
+    GeminiController,
+    ReservaController,
+    DashboardController,
+    ResenaController,
+    BitacoraController
 };
-use App\Http\Controllers\GeminiController;
-use App\Http\Controllers\api\SinopsisController;
-use App\Http\Controllers\Api\LibroInfoController;
-use App\Http\Controllers\api\LibroRecomendacionController;
+use App\Http\Controllers\api\{
+    SinopsisController,
+    LibroRecomendacionController
+};
+use App\Http\Controllers\Api\{
+    LibroInfoController,
+    BibliotecaController
+};
 use App\Http\Middleware\EnsureRecoClientId;
-use Illuminate\Http\Request;               
-use Illuminate\Support\Facades\Auth; 
-use App\Http\Controllers\Api\BibliotecaController;
 
-// Rutas públicas
+// Única ruta pública de acceso
 Route::post('/login', [AuthController::class, 'login']);
 
-Route::middleware([ EnsureRecoClientId::class ])->group(function () {
-    Route::post   ('/libros/recomendar',            [LibroRecomendacionController::class, 'recomendar']);
-    // Route::get    ('/libros/recomendar/historial',  [LibroRecomendacionController::class, 'historial']);
-    // Route::delete ('/libros/recomendar/historial',  [LibroRecomendacionController::class, 'limpiarHistorial']);
-    Route::post   ('/libros/by-isbns',              [LibroRecomendacionController::class, 'byIsbns']);
-    Route::middleware('auth:sanctum')->group(function () {
-        Route::get   ('/libros/recomendar/historial',  [LibroRecomendacionController::class, 'historial']);
-        Route::delete('/libros/recomendar/historial',  [LibroRecomendacionController::class, 'limpiarHistorial']);
+// Todas las demás rutas protegidas con Sanctum
+Route::middleware('auth:sanctum')->group(function () {
+
+    Route::post('/logout', [AuthController::class, 'logout']);
+    Route::get('/debug-user', function (Request $request) {
+        return response()->json([
+            'user'  => $request->user()->append('rol_nombre'),
+            'check' => Auth::check()
+        ]);
     });
-});
-
-Route::post('/gemini-sinopsis', [GeminiController::class, 'generarSinopsis']);
-
-Route::get('/usuarios/nombres', [UsuarioController::class, 'indexNames']);
-Route::get('/libros/titulos',  [LibroController::class,  'indexTitles']);
-
-Route::get('/usuarios/{id}', [UsuarioController::class, 'show']);
-Route::post('/usuarios', [UsuarioController::class, 'store']);
-Route::put('/usuarios/{id}', [UsuarioController::class, 'update']);
-Route::delete('/usuarios', [UsuarioController::class, 'destroy']);
-
-Route::get('/usuarios', [UsuarioController::class, 'index']);
-Route::get('usuarios/correo/{correo}', [UsuarioController::class, 'getByCorreo']);
 
 
-Route::get('/ciudades', [CiudadController::class, 'index']);
-    Route::get('/ciudades/{id}', [CiudadController::class, 'show']);
-    Route::post('/ciudades', [CiudadController::class, 'store']);
-    Route::put('/ciudades/{id}', [CiudadController::class, 'update']);
-    Route::delete('/ciudades/{id}', [CiudadController::class, 'destroy']);
+    Route::middleware('rol:bibliotecario,usuario,lector')->group(function () {
+        // Consulta de catálogo y detalles
+        Route::get('/libros', [LibroController::class, 'index']);
+        Route::get('/libros/titulos', [LibroController::class, 'indexTitles']);
+        Route::get('/libros/{isbn}', [LibroController::class, 'show']);
+        Route::get('/libro/info', [LibroInfoController::class, 'obtenerInfo']);
+        Route::get('/libro/info-completo', [LibroInfoController::class, 'infoCompleto']);
+        Route::get('/generos', [GeneroController::class, 'index']);
+        Route::get('/estados-libro', [EstadoLibroController::class, 'index']);
+        Route::get('/bibliotecas', [BibliotecaController::class, 'index']);
+        Route::get('/bibliotecas/{id}', [BibliotecaController::class, 'show'])->whereNumber('id');
+        Route::get('/bibliotecas/slug/{slug}', [BibliotecaController::class, 'showBySlug']);
+        Route::get('/bitacora', [BitacoraController::class, 'index']);
 
+
+        // Ver reseñas de libros
+        Route::get('/libros/{isbn}/resenas', [ResenaController::class, 'indexPorLibro']);
+
+        // Recomendaciones IA
+        Route::middleware([EnsureRecoClientId::class])->group(function () {
+            Route::post('/libros/recomendar', [LibroRecomendacionController::class, 'recomendar']);
+            Route::post('/libros/by-isbns', [LibroRecomendacionController::class, 'byIsbns']);
+            Route::get('/libros/recomendar/historial', [LibroRecomendacionController::class, 'historial']);
+            Route::delete('/libros/recomendar/historial', [LibroRecomendacionController::class, 'limpiarHistorial']);
+        });
+    });
+
+    // =========================================================================
+    // 2. BIBLIOTECARIO Y USUARIO (Reservas, Notificaciones, Historial y Reseñas)
+    // =========================================================================
+    Route::middleware('rol:bibliotecario,usuario')->group(function () {
+        // Reservas y notificaciones
+        Route::get('/reservas', [ReservaController::class, 'index']);
+        Route::post('/reservas', [ReservaController::class, 'store']);
+        Route::put('/reservas/{id}/cancelar', [ReservaController::class, 'cancelar']);
+        Route::get('/notificaciones', [ReservaController::class, 'misNotificaciones']);
+        Route::put('/notificaciones/{id}/leer', [ReservaController::class, 'marcarLeida']);
+
+        // Historial y reseñas (Yael)
+        Route::get('/mi-historial', [ResenaController::class, 'miHistorial']);
+        Route::post('/libros/{isbn}/resenas', [ResenaController::class, 'store']);
+        Route::delete('/resenas/{idResena}', [ResenaController::class, 'destroy']);
+
+        // Consulta propia de préstamos
+        Route::get('/prestamos', [PrestamoController::class, 'index']);
+        Route::get('/prestamos/{id}', [PrestamoController::class, 'show'])->whereNumber('id');
+    });
+
+    // =========================================================================
+    // 3. SOLO BIBLIOTECARIO (CRUD completo, Préstamos, Multas, Dashboard, Catálogos)
+    // =========================================================================
+    Route::middleware('rol:bibliotecario')->group(function () {
+        // Dashboard y Exportación PDF / Excel
+        Route::get('/dashboard/estadisticas', [DashboardController::class, 'index']);
+        Route::get('/dashboard/exportar-excel', [DashboardController::class, 'exportExcel']);
+        Route::get('/dashboard/exportar-pdf', [DashboardController::class, 'exportPdf']);
+        Route::get('/prestamos/metrics', [PrestamoController::class, 'metrics']);
+
+        // Administración de Libros
+        Route::post('/libros', [LibroController::class, 'store']);
+        Route::put('/libros/{isbn}', [LibroController::class, 'update']);
+        Route::delete('/libros', [LibroController::class, 'destroy']);
         Route::put('/libros/restaurar', [LibroController::class, 'restaurarLibro']);
         Route::put('/libros/eliminar-virtual', [LibroController::class, 'eliminarVirtualmente']);
-    Route::get('/libros', [LibroController::class, 'index']);
-    Route::get('/libros/{isbn}', [LibroController::class, 'show']);
-    Route::post('/libros', [LibroController::class, 'store']);
-Route::put('/libros/{isbn}', [LibroController::class, 'update']); 
-    Route::delete('/libros', [LibroController::class, 'destroy']);
-    Route::post('/generar-sinopsis', [SinopsisController::class, 'generar']);
-    Route::get('/prestamos/metrics', [PrestamoController::class, 'metrics']);
+        Route::post('/gemini-sinopsis', [GeminiController::class, 'generarSinopsis']);
+        Route::post('/generar-sinopsis', [SinopsisController::class, 'generar']);
 
-    
-    
-Route::get('/libro/info', [LibroInfoController::class, 'obtenerInfo']);
-Route::get('libro/info-completo', [LibroInfoController::class, 'infoCompleto']);
+        // Administración de Préstamos y Multas
+        Route::post('/prestamos', [PrestamoController::class, 'store']);
+        Route::put('/prestamos', [PrestamoController::class, 'update']);
+        Route::delete('/prestamos', [PrestamoController::class, 'destroy']);
+        Route::put('/prestamo/devolver/{id}', [PrestamoController::class, 'marcarDevuelto']);
+        Route::put('/prestamo/{id}/pagar-multa', [PrestamoController::class, 'pagarMulta']);
 
-    
-    Route::get('/prestamos', [PrestamoController::class, 'index']);
-    Route::post('/prestamos', [PrestamoController::class, 'store']);
-    Route::put('/prestamos', [PrestamoController::class, 'update']);
-    Route::delete('/prestamos', [PrestamoController::class, 'destroy']);
-    Route::get('/prestamos/{id}', [PrestamoController::class, 'show']);
-Route::put('/prestamo/devolver/{id}', [PrestamoController::class, 'marcarDevuelto']);
-Route::put('/prestamo/{id}/pagar-multa', [PrestamoController::class, 'pagarMulta']);
+        // Administración de Usuarios
+        Route::get('/usuarios', [UsuarioController::class, 'index']);
+        Route::get('/usuarios/nombres', [UsuarioController::class, 'indexNames']);
+        Route::get('/usuarios/{id}', [UsuarioController::class, 'show']);
+        Route::get('/usuarios/correo/{correo}', [UsuarioController::class, 'getByCorreo']);
+        Route::post('/usuarios', [UsuarioController::class, 'store']);
+        Route::put('/usuarios/{id}', [UsuarioController::class, 'update']);
+        Route::delete('/usuarios', [UsuarioController::class, 'destroy']);
+        Route::put('/usuario/{id}/reactivar', [AuthController::class, 'reactivarCuenta'])->whereNumber('id');
 
-    // Catálogos auxiliares
-    Route::get('/paises', [PaisController::class, 'index']);
-    Route::get('/paises/{id}', [PaisController::class, 'show']);
-    Route::post('/paises', [PaisController::class, 'store']);
-    Route::put('/paises/{id}', [PaisController::class, 'update']);
-    Route::delete('/paises/{id}', [PaisController::class, 'destroy']);
+        // Bibliotecas y Catálogos auxiliares
+        Route::prefix('bibliotecas')->group(function () {
+            Route::post('/', [BibliotecaController::class, 'store']);
+            Route::put('/{id}', [BibliotecaController::class, 'update'])->whereNumber('id');
+            Route::delete('/{id}', [BibliotecaController::class, 'destroy'])->whereNumber('id');
+            Route::put('/{id}/tema', [BibliotecaController::class, 'updateTema'])->whereNumber('id');
+            Route::post('/{id}/logo', [BibliotecaController::class, 'uploadLogo'])->whereNumber('id');
+            Route::post('/{id}/icon', [BibliotecaController::class, 'uploadIcon'])->whereNumber('id');
+        });
 
-    Route::get('/estados', [EstadoController::class, 'index']);
-    Route::get('/estados/{id}', [EstadoController::class, 'show']);
-    Route::post('/estados', [EstadoController::class, 'store']);
-    Route::put('/estados/{id}', [EstadoController::class, 'update']);
-    Route::delete('/estados/{id}', [EstadoController::class, 'destroy']);
-
-    Route::get('/municipios', [MunicipioController::class, 'index']);
-    Route::get('/municipios/{id}', [MunicipioController::class, 'show']);
-    Route::post('/municipios', [MunicipioController::class, 'store']);
-    Route::put('/municipios/{id}', [MunicipioController::class, 'update']);
-    Route::delete('/municipios/{id}', [MunicipioController::class, 'destroy']);
-
-    
-
-    Route::get('/generos', [GeneroController::class, 'index']);
-    Route::get('/generos/{id}', [GeneroController::class, 'show']);
-    Route::post('/generos', [GeneroController::class, 'store']);
-    Route::put('/generos/{id}', [GeneroController::class, 'update']);
-    Route::delete('/generos/{id}', [GeneroController::class, 'destroy']);
-
-    Route::get('/estados-usuario', [EstadoUsuarioController::class, 'index']);
-    Route::post('/estados-usuario', [EstadoUsuarioController::class, 'store']);
-    Route::put('/estados-usuario/{id}', [EstadoUsuarioController::class, 'update']);
-    Route::delete('/estados-usuario/{id}', [EstadoUsuarioController::class, 'destroy']);
-
-    Route::get('/tipos-usuario', [TipoUsuarioController::class, 'index']);
-    Route::post('/tipos-usuario', [TipoUsuarioController::class, 'store']);
-    Route::put('/tipos-usuario/{id}', [TipoUsuarioController::class, 'update']);
-    Route::delete('/tipos-usuario/{id}', [TipoUsuarioController::class, 'destroy']);
-
-    Route::get('/estados-libro', [EstadoLibroController::class, 'index']);
-    Route::post('/estados-libro', [EstadoLibroController::class, 'store']);
-    Route::put('/estados-libro/{id}', [EstadoLibroController::class, 'update']);
-    Route::delete('/estados-libro/{id}', [EstadoLibroController::class, 'destroy']);
-
-    Route::middleware('auth:sanctum')->get('/debug-user', function(Request $request) {
-    return response()->json([
-        'user'  => $request->user(),        
-        'check' => Auth::check()
-    ]);
-});
-
-Route::prefix('bibliotecas')->group(function () {
-    Route::get('/', [BibliotecaController::class, 'index']);
-    Route::get('/{id}', [BibliotecaController::class, 'show'])->whereNumber('id');
-    Route::get('/slug/{slug}', [BibliotecaController::class, 'showBySlug']);
-Route::post('/{id}/logo', [BibliotecaController::class, 'uploadLogo'])->whereNumber('id');
-        Route::post('/{id}/icon', [BibliotecaController::class, 'uploadIcon'])->whereNumber('id');
-    // Protege estas con auth:sanctum si deseas (recomendado):
-    Route::middleware('auth:sanctum')->group(function () {
-        Route::post('/', [BibliotecaController::class, 'store']);
-        Route::put('/{id}', [BibliotecaController::class, 'update'])->whereNumber('id');
-        Route::delete('/{id}', [BibliotecaController::class, 'destroy'])->whereNumber('id');
-
-        Route::put('/{id}/tema', [BibliotecaController::class, 'updateTema'])->whereNumber('id');
-        
+        Route::apiResource('/paises', PaisController::class);
+        Route::apiResource('/estados', EstadoController::class);
+        Route::apiResource('/municipios', MunicipioController::class);
+        Route::apiResource('/ciudades', CiudadController::class);
+        Route::apiResource('/generos', GeneroController::class)->except(['index']);
+        Route::apiResource('/estados-usuario', EstadoUsuarioController::class);
+        Route::apiResource('/tipos-usuario', TipoUsuarioController::class);
+        Route::apiResource('/estados-libro', EstadoLibroController::class)->except(['index']);
     });
-});
-
-Route::middleware('auth:sanctum')->group(function () {
-    Route::post('/logout', [AuthController::class, 'logout']);
-
-    // ➕ Reactivar cuenta (solo bibliotecario/admin según lógica del controlador)
-    Route::put('/usuario/{id}/reactivar', [AuthController::class, 'reactivarCuenta'])->whereNumber('id');
 });

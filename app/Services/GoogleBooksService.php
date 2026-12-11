@@ -9,11 +9,14 @@ class GoogleBooksService
     public function buscarLibro($titulo, $autor)
     {
         $apiKey = env('GOOGLE_BOOKS_API_KEY');
-        $query = "intitle:" . urlencode($titulo) . "+inauthor:" . urlencode($autor);
+        if (empty($apiKey)) {
+            return null;
+        }
 
+        $query = "intitle:" . urlencode($titulo) . "+inauthor:" . urlencode($autor);
         $url = "https://www.googleapis.com/books/v1/volumes?q={$query}&key={$apiKey}";
 
-        $response = Http::get($url);
+        $response = Http::timeout(3)->get($url);
 
         if ($response->successful() && isset($response['items'][0]['volumeInfo'])) {
             $info = $response['items'][0]['volumeInfo'];
@@ -41,9 +44,13 @@ class GoogleBooksService
     public function buscarLibroCompleto(string $titulo, string $autor): ?array
     {
         $apiKey = env('GOOGLE_BOOKS_API_KEY');
-        $query  = 'intitle:' . urlencode($titulo) . '+inauthor:' . urlencode($autor);
+        if (empty($apiKey)) {
+            return null;
+        }
 
-        $response = Http::get('https://www.googleapis.com/books/v1/volumes', [
+        $query = 'intitle:' . urlencode($titulo) . '+inauthor:' . urlencode($autor);
+
+        $response = Http::timeout(3)->get('https://www.googleapis.com/books/v1/volumes', [
             'q'          => $query,
             'key'        => $apiKey,
             'maxResults' => 1,
@@ -58,19 +65,6 @@ class GoogleBooksService
             return null;
         }
 
-        // Devolvemos el objeto completo del ítem (incluye volumeInfo, accessInfo, etc)
         return $json['items'][0];
     }
 }
-
-/*
-{
-  "titulo": "Sapiens. De animales a dioses",
-  "autor": "Yuval Noah Harari",
-  "descripcion": "Texto extenso generado desde Google Books con sinopsis o contraportada del libro...",
-  "calificacion": 4,
-  "paginaFuente": "Google Books",
-  "paginas": 520,
-  "portada": "http://books.google.com/books/content?id=qmj7AwAAQBAJ&printsec=frontcover&img=1&zoom=1&edge=curl&source=gbs_api"
-}
-*/ 

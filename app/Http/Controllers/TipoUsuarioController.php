@@ -2,69 +2,92 @@
 
 namespace App\Http\Controllers;
 
-use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
-use App\Models\TipoUsuario;
+use App\Models\Reserva;
+use App\Models\Libro;
+use App\Models\Notificacion;
 
-class TipoUsuarioController extends Controller
+class ReservaController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
-        return response()->json(['estatus' => 1, 'data' => TipoUsuario::all()]);
+        $user = $request->user();
+        $query = Reserva::with(['usuario:idUsr,nombreUsr,apellidoP,correoUsr', 'libro:isbn,titulo,autor,fotoUsr,cantidad']);
+
+        if (!$user->esBibliotecario()) {
+            $query->where('idUsuario', $user->idUsr);
+        }
+
+        return response()->json(['estatus' => 1, 'data' => $query->latest()->get()]);
     }
 
     public function store(Request $request)
     {
         $validator = Validator::make($request->all(), [
-            'nombreTipo' => 'required|string|unique:tipo_usuario,nombreTipo',
-            'descripcion' => 'nullable|string'
+            'idLibro' => 'required|exists:libro,isbn',
         ]);
 
         if ($validator->fails()) {
-            return response()->json(['estatus' => 0, 'mensaje' => $validator->errors()]);
+            return response()->json(['estatus' => 0, 'mensaje' => $validator->errors()], 422);
         }
 
-        $tipo = TipoUsuario::create($request->only(['nombreTipo', 'descripcion']));
-        return response()->json(['estatus' => 1, 'mensaje' => 'Tipo de usuario creado', 'data' => $tipo]);
-    }
+        $user = $request->user();
+        $libro = Libro::findOrFail($request->idLibro);
 
-    public function show($id)
-    {
-        $tipo = TipoUsuario::find($id);
-        return $tipo
-            ? response()->json(['estatus' => 1, 'data' => $tipo])
-            : response()->json(['estatus' => 0, 'mensaje' => 'Tipo de usuario no encontrado']);
-    }
+        if ($libro->cantidad > 0) {
+            return response()->json([
+                'estatus' => 0,
+                'mensaje' => 'El libro tiene ejemplares disponibles; puedes solicitar préstamo directamente.'
+            ], 422);
+        }
 
-    public function update(Request $request)
-    {
-        $validator = Validator::make($request->all(), [
-            'id' => 'required|exists:tipo_usuario,idTipoUsr',
-            'nombreTipo' => 'required|string|unique:tipo_usuario,nombreTipo,' . $request->id . ',idTipoUsr',
-            'descripcion' => 'nullable|string'
+        $yaReservado = Reserva::where('idUsuario', $user->idUsr)
+            ->where('idLibro', $libro->isbn)
+            ->whereIn('estado', ['pendiente', 'notificada'])
+            ->exists();
+
+        if ($yaReservado) {
+            return response()->json(['estatus' => 0, 'mensaje' => 'Ya tienes una reserva activa para este libro.'], 422);
+        }
+
+        $reserva = Reserva::create([
+            'idUsuario' => $user->idUsr,
+            'idLibro'   => $libro->isbn,
+            'estado'    => 'pendiente',
         ]);
 
-        if ($validator->fails()) {
-            return response()->json(['estatus' => 0, 'mensaje' => $validator->errors()]);
-        }
-
-        $tipo = TipoUsuario::find($request->id);
-        $tipo->update($request->only(['nombreTipo', 'descripcion']));
-        return response()->json(['estatus' => 1, 'mensaje' => 'Tipo de usuario actualizado']);
+        return response()->json([
+            'estatus' => 1,
+            'mensaje' => 'Libro apartado. Te notificaremos en cuanto sea devuelto.',
+            'data'    => $reserva
+        ]);
     }
 
-    public function destroy(Request $request)
+    public function cancelar(Request $request, $id)
     {
-        $validator = Validator::make($request->all(), [
-            'id' => 'required|exists:tipo_usuario,idTipoUsr'
-        ]);
-
-        if ($validator->fails()) {
-            return response()->json(['estatus' => 0, 'mensaje' => $validator->errors()]);
+        $reserva = Reserva::findOrFail($id);
+        if (!$request->user()->esBibliotecario() && $reserva->idUsuario !== $request->user()->idUsr) {
+            return response()->json(['estatus' => 0, 'mensaje' => 'No autorizado'], 403);
         }
 
-        TipoUsuario::destroy($request->id);
-        return response()->json(['estatus' => 1, 'mensaje' => 'Tipo de usuario eliminado']);
+        $reserva->update(['estado' => 'cancelada']);
+        return response()->json(['estatus' => 1, 'mensaje' => 'Reserva cancelada']);
+    }
+
+    public function misNotificaciones(Request $request)
+    {
+        $notifs = Notificacion::where('idUsuario', $request->user()->idUsr)
+            ->latest()
+            ->get();
+
+        return response()->json(['estatus' => 1, 'data' => $notifs]);
+    }
+
+    public function marcarLeida(Request $request, $id)
+    {
+        $notif = Notificacion::where('idUsuario', $request->user()->idUsr)->findOrFail($id);
+        $notif->update(['leida' => true]);
+        return response()->json(['estatus' => 1, 'mensaje' => 'Notificación marcada como leída']);
     }
 }
